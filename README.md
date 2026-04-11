@@ -1,277 +1,220 @@
-# 🚀 LitheServer
+<p align="center">
+  <img src="fig/logo.png" alt="LitheServer logo" width="360">
+</p>
 
-[English](#english) | [中文](#中文)
+<p align="center">
+  Light local file sharing with a calm browser workspace.
+</p>
 
----
+<p align="center">
+  <a href="#中文">中文</a> | <a href="#english">English</a>
+</p>
+
+# LitheServer
+
+LitheServer is a lightweight local file server for the moments when you just want to share a folder, open it in a browser, and get on with your work.
+
+It keeps the small, no-fuss feel of `python -m http.server`, but adds the things people actually reach for in practice: browser upload, inline preview, better navigation, sorting, and simple file actions.
+
+## Screenshots
+
+### Homepage
+
+![LitheServer homepage](fig/homepage.png)
+
+### Preview Panel
+
+![LitheServer preview panel](fig/preview.png)
 
 ## 中文
 
-LitheServer 是一个基于 Python 开发的轻量级本地文件服务器，提供了比标准 http.server 更友好、功能更丰富的 Web 界面。
+如果你经常只是想把一个目录临时开出来，让手机、平板、另一台电脑，或者局域网里的同事直接在浏览器里上传、下载、查看文件，那 LitheServer 就是为这种场景做的。
 
-### 🖼️ 界面预览
+它想做的不是一个很重的“全能文件管理器”，而是一个更顺手的本地文件服务器：
 
-#### 主页面 - 文件浏览
-![主页面](fig/homepage.png)
+- 启动要简单
+- 浏览器里就能完成大多数操作
+- 看起来清爽，不折腾
+- 不引入额外 Python 依赖
 
-现代化的文件浏览界面，支持：
-- 🎨 美观的渐变背景设计
-- 📁 直观的文件和文件夹图标
-- 🔍 实时搜索功能
-- 📱 响应式设计，支持移动设备
+### 适合什么场景
 
-#### 文件预览功能
-![文件预览](fig/preview.png)
+- 临时共享当前目录
+- 给手机或平板传文件
+- 在浏览器里快速预览文本、图片、PDF
+- 在受信任的局域网里做轻量文件工作台
+- 替代 `python -m http.server` 这种过于原始的目录列表页
 
-强大的文件预览能力：
-- 👁️ 图片文件实时预览
-- 📄 文本文件语法高亮显示
-- 📋 一键复制代码内容
-- ⬅️ 便捷的返回导航
+### 目前有什么
 
-#### 多语言语法高亮
-![多语言预览](fig/multilang-preview.png)
+- 零依赖：只使用 Python 标准库
+- 一个命令启动服务
+- 浏览器上传文件
+- 点击文件夹名直接进入目录
+- 点击文件名直接在右侧预览
+- 文本文件语法高亮
+- 图片和 PDF 内嵌预览
+- 其他文件类型显示文件信息和下载入口
+- 文件下载、文件夹 ZIP 下载
+- 重命名、删除、移动、新建文件夹
+- 文件夹优先排序
+- 隐藏文件默认折叠，可手动显示
+- 桌面和移动端都能使用
 
-支持 20+ 种编程语言的语法高亮：
-- 🐍 Python, JavaScript, TypeScript
-- 🌐 HTML, CSS, XML, JSON
-- ⚙️ C/C++, Java, Go, Rust
-- 📝 Markdown, YAML, Shell 脚本等
-
-#### 拖拽上传功能
-![拖拽上传](fig/drag-upload.png)
-
-便捷的文件上传体验：
-- 📤 拖拽文件直接上传
-- 📁 支持多文件同时上传
-- 📊 实时显示文件列表和大小
-- ✅ 上传进度和结果反馈
-
-### ✨ 主要特性
-
-- 🌐 **美观的 Web 界面** - 现代化的响应式设计，支持桌面和移动设备
-- 📁 **文件浏览与导航** - 直观的目录结构浏览，支持面包屑导航和实时搜索
-- 👁️ **强大的文件预览** - 支持图片预览和 20+ 种编程语言的语法高亮
-- ⬇️ **文件下载** - 一键下载任意文件，支持中文文件名和文件夹 ZIP 下载
-- 📤 **拖拽上传** - 支持拖拽上传和多文件选择，带有进度显示
-- 🗑️ **文件管理** - 文件删除、重命名、移动等完整的文件操作功能
-- 📁 **文件夹操作** - 创建新文件夹、文件夹 ZIP 下载
-- 🔒 **安全防护** - 防止目录遍历攻击，限制访问范围
-- 📱 **响应式设计** - 在各种屏幕尺寸下都有良好的用户体验
-- 🚀 **零依赖** - 仅使用 Python 标准库，无需安装额外依赖
-
-### 🛠️ 安装与使用
-
-#### 快速开始
+### 快速开始
 
 ```bash
-# 通过pip安装
-pip install litheserver
+python -m pip install litheserver
 
-# 启动服务器
+# 直接服务当前目录
 litheserver
 
-# 或指定端口和目录
-litheserver -p 8080 -d /path/to/directory
+# 指定端口和目录
+litheserver -p 8080 -d /path/to/folder
 ```
 
-#### 从源码安装
+启动后访问终端里打印出来的地址即可。
 
-```bash
-# 克隆项目
-git clone https://github.com/xyanmi/litheserver.git
-
-cd litheserver
-
-# 安装
-python setup.py install
-
-# 启动服务器
-python -m litheserver
-```
-
-#### 命令行选项
-
-```bash
-litheserver [选项]
-
-选项:
-  -p, --port PORT        指定服务器端口 (默认: 8000)
-  -d, --directory DIR    指定服务目录 (默认: 当前目录)
-  --host HOST           指定绑定地址 (默认: 0.0.0.0)
-  -h, --help            显示帮助信息
-```
-
-### 🌟 功能演示
-
-访问 `http://localhost:8000` 即可使用所有功能：
-
-- **文件浏览**: 点击文件夹进入子目录，支持面包屑导航
-- **实时搜索**: 在搜索框中输入关键词快速定位文件
-- **文件预览**: 点击 👁️ 图标预览支持的文件类型
-- **文件下载**: 点击 ⬇️ 图标下载文件，支持文件夹 ZIP 下载
-- **文件上传**: 点击"📤 Upload Files"展开上传区域，支持拖拽上传
-- **文件管理**: 重命名 🏷️、删除 🗑️、移动文件到其他目录
-- **新建文件夹**: 点击"📁 New Folder"创建新目录
-- **打包下载**: 点击📦即可将对应文件夹打包成zip并且下载
-
-### 🎨 支持的文件类型
-
-#### 语法高亮预览
-- **编程语言**: Python, JavaScript, TypeScript, Java, C/C++, Go, Rust, PHP
-- **Web 技术**: HTML, CSS, XML, JSON, SVG
-- **配置文件**: YAML, TOML, INI, ENV
-- **脚本语言**: Shell, PowerShell, Batch
-- **文档格式**: Markdown, LaTeX, RTF
-- **数据格式**: CSV, SQL, Log 文件
-
-#### 图片预览
-- **常见格式**: JPG, PNG, GIF, SVG, WebP
-- **即时预览**: 无需下载，直接在浏览器中查看
-
-### 📋 系统要求
-
-- Python 3.6 或更高版本
-- 仅使用 Python 标准库，无需安装额外依赖
-- 支持 Windows, macOS, Linux
-
----
-
-⭐ If you find this project useful, please give it a star!
-
-💡 LitheServer - Making local file serving simple and beautiful!
-
-## English
-
-LitheServer is a lightweight local file server developed in Python, providing a more user-friendly and feature-rich web interface than the standard http.server.
-
-### 🖼️ Interface Preview
-
-#### Homepage - File Browsing
-![Homepage](fig/homepage.png)
-
-Modern file browsing interface featuring:
-- 🎨 Beautiful gradient background design
-- 📁 Intuitive file and folder icons
-- 🔍 Real-time search functionality
-- 📱 Responsive design with mobile support
-
-#### File Preview Feature
-![File Preview](fig/preview.png)
-
-Powerful file preview capabilities:
-- 👁️ Real-time image file preview
-- 📄 Text file syntax highlighting
-- 📋 One-click code copying
-- ⬅️ Convenient back navigation
-
-#### Multi-language Syntax Highlighting
-![Multi-language Preview](fig/multilang-preview.png)
-
-Supports 20+ programming languages with syntax highlighting:
-- 🐍 Python, JavaScript, TypeScript
-- 🌐 HTML, CSS, XML, JSON
-- ⚙️ C/C++, Java, Go, Rust
-- 📝 Markdown, YAML, Shell scripts, etc.
-
-#### Drag & Drop Upload
-![Drag Upload](fig/drag-upload.png)
-
-Convenient file upload experience:
-- 📤 Direct drag & drop file upload
-- 📁 Multi-file upload support
-- 📊 Real-time file list and size display
-- ✅ Upload progress and result feedback
-
-### ✨ Key Features
-
-- 🌐 **Beautiful Web Interface** - Modern responsive design supporting desktop and mobile devices
-- 📁 **File Browsing & Navigation** - Intuitive directory structure browsing with breadcrumb navigation and real-time search
-- 👁️ **Powerful File Preview** - Image preview and syntax highlighting for 20+ programming languages
-- ⬇️ **File Download** - One-click download for any file, supports Chinese filenames and folder ZIP download
-- 📤 **Drag & Drop Upload** - Drag & drop upload with multi-file selection and progress display
-- 🗑️ **File Management** - Complete file operations including delete, rename, and move
-- 📁 **Folder Operations** - Create new folders, folder ZIP download
-- 🔒 **Security Protection** - Prevents directory traversal attacks, restricts access scope
-- 📱 **Responsive Design** - Excellent user experience across all screen sizes
-- 🚀 **Zero Dependencies** - Uses only Python standard library, no additional dependencies required
-
-### 🛠️ Installation & Usage
-
-#### Quick Start
-
-```bash
-# Install via pip
-pip install litheserver
-
-# Start the server
-litheserver
-
-# Or specify port and directory
-litheserver -p 8080 -d /path/to/directory
-```
-
-#### Install from Source
-
-```bash
-# Clone the project
-git clone https://github.com/xyanmi/litheserver.git
-
-cd litheserver
-
-# Install
-python setup.py install
-
-# Start the server
-python -m litheserver
-```
-
-#### Command Line Options
+### 命令行选项
 
 ```bash
 litheserver [options]
 
 Options:
-  -p, --port PORT        Specify server port (default: 8000)
-  -d, --directory DIR    Specify service directory (default: current directory)
-  --host HOST           Specify bind address (default: 0.0.0.0)
-  -h, --help            Show help information
+  -p, --port PORT        Port to serve on (default: 8000)
+  -d, --directory DIR    Directory to serve (default: current directory)
+  --host HOST            Host to bind to (default: 0.0.0.0)
+  --version              Show version
+  -h, --help             Show help
 ```
 
-### 🌟 Feature Demonstration
+### 使用方式
 
-Visit `http://localhost:8000` to use all features:
+1. 启动服务后，在浏览器打开 `http://localhost:8000` 或终端中打印出的局域网地址。
+2. 点击文件夹名进入目录。
+3. 点击文件名，在右侧预览面板查看内容。
+4. 通过右侧 action 按钮下载、重命名、删除、压缩下载等。
+5. 顶部支持搜索、排序、隐藏文件切换。
+6. 拖拽文件到上传区，或者点击上传区选择文件。
 
-- **File Browsing**: Click folders to enter subdirectories, supports breadcrumb navigation
-- **Real-time Search**: Enter keywords in the search box to quickly locate files
-- **File Preview**: Click 👁️ icon to preview supported file types
-- **File Download**: Click ⬇️ icon to download files, supports folder ZIP download
-- **File Upload**: Click "📤 Upload Files" to expand upload area, supports drag & drop upload
-- **File Management**: Rename 🏷️, delete 🗑️, move files to other directories
-- **New Folder**: Click "📁 New Folder" to create new directory
-- **Pack Download**: Click 📦 to pack corresponding folder into zip and download
+### 预览支持
 
-### 🎨 Supported File Types
+- 文本文件：语法高亮预览
+- 图片文件：直接预览
+- PDF：浏览器内嵌预览
+- 其他文件：显示文件信息并提供下载入口
 
-#### Syntax Highlighting Preview
-- **Programming Languages**: Python, JavaScript, TypeScript, Java, C/C++, Go, Rust, PHP
-- **Web Technologies**: HTML, CSS, XML, JSON, SVG
-- **Configuration Files**: YAML, TOML, INI, ENV
-- **Script Languages**: Shell, PowerShell, Batch
-- **Document Formats**: Markdown, LaTeX, RTF
-- **Data Formats**: CSV, SQL, Log files
+没有扩展名但本质上是文本的文件，也会尽量按文本预览。
 
-#### Image Preview
-- **Common Formats**: JPG, PNG, GIF, SVG, WebP
-- **Instant Preview**: No download required, view directly in browser
+### 安装源码版本
 
-### 📋 System Requirements
+```bash
+git clone https://github.com/xyanmi/litheserver.git
+cd litheserver
+python -m pip install .
+```
 
-- Python 3.6 or higher
-- Uses only Python standard library, no additional dependencies required
-- Supports Windows, macOS, Linux
+### 注意
+
+- LitheServer 更适合个人使用、临时共享和受信任的本地网络环境。
+- 它不是面向公网暴露的重型文件服务，也没有做复杂鉴权。
+- 如果你只是本机使用，可以显式指定：
+
+```bash
+litheserver --host 127.0.0.1
+```
 
 ---
 
-⭐ If you find this project useful, please give it a star!
+## English
 
-💡 LitheServer - Making local file serving simple and beautiful! 
+LitheServer is for the very common case where you want to expose a folder, open it in a browser, and immediately upload, download, or inspect files without setting up a heavyweight file manager.
+
+It stays small and dependency-free, but gives you a much better day-to-day experience than a raw directory listing.
+
+### Good Fit For
+
+- Quickly sharing the current folder
+- Sending files to a phone or tablet
+- Browsing files from another device on the same LAN
+- Previewing text, images, and PDFs in the browser
+- Replacing `python -m http.server` with something more practical
+
+### Features
+
+- Zero dependencies: Python standard library only
+- One-command startup
+- Browser upload
+- Click folder names to enter directories
+- Click file names to open the right-side preview panel
+- Syntax highlighting for text files
+- Inline image and PDF preview
+- File info + download fallback for other file types
+- File download and folder ZIP download
+- Rename, delete, move, and create folders
+- Folder-first sorting
+- Hidden files are hidden by default, with a toggle to show them
+- Works on desktop and mobile browsers
+
+### Quick Start
+
+```bash
+python -m pip install litheserver
+
+# Serve the current directory
+litheserver
+
+# Serve a custom folder on a custom port
+litheserver -p 8080 -d /path/to/folder
+```
+
+Then open the address printed in the terminal.
+
+### CLI
+
+```bash
+litheserver [options]
+
+Options:
+  -p, --port PORT        Port to serve on (default: 8000)
+  -d, --directory DIR    Directory to serve (default: current directory)
+  --host HOST            Host to bind to (default: 0.0.0.0)
+  --version              Show version
+  -h, --help             Show help
+```
+
+### How It Works
+
+1. Start the server.
+2. Open `http://localhost:8000` or the LAN URL printed in the terminal.
+3. Click folder names to navigate.
+4. Click file names to preview them in the side panel.
+5. Use the action buttons for download, rename, delete, ZIP download, and other file operations.
+6. Use search, sorting, and the hidden-file toggle from the top toolbar.
+
+### Preview Support
+
+- Text files: syntax-highlighted preview
+- Images: inline preview
+- PDFs: embedded browser preview
+- Other file types: file information plus a download action
+
+Extensionless files that look like text are also previewed as text when possible.
+
+### Install From Source
+
+```bash
+git clone https://github.com/xyanmi/litheserver.git
+cd litheserver
+python -m pip install .
+```
+
+### Notes
+
+- LitheServer is intended for personal use, quick sharing, and trusted local networks.
+- It is not meant to be a hardened public-facing file server.
+- If you only want local machine access, bind explicitly to localhost:
+
+```bash
+litheserver --host 127.0.0.1
+```

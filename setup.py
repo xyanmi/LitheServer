@@ -12,14 +12,14 @@ def read_readme():
         with open('README.md', 'r', encoding='utf-8') as f:
             return f.read()
     except FileNotFoundError:
-        return "LitheServer - A lightweight local file server with beautiful web interface"
+        return "LitheServer - Light local file sharing with a calm browser workspace"
 
 setup(
     name='litheserver',
-    version='0.1.1',
+    version='0.2.0',
     author='xyanmi',
     author_email='youryanmi@gmail.com', 
-    description='A lightweight local file server with a beautiful web interface',
+    description='Light local file sharing with a calm browser workspace',
     long_description=read_readme(),
     long_description_content_type='text/markdown',
     url='https://github.com/xyanmi/litheserver',
@@ -36,7 +36,6 @@ setup(
     classifiers=[
         'Development Status :: 4 - Beta',
         'Intended Audience :: Developers',
-        'License :: OSI Approved :: MIT License',
         'Operating System :: OS Independent',
         'Programming Language :: Python :: 3',
         'Programming Language :: Python :: 3.6',
@@ -56,6 +55,6 @@ setup(
     },
     include_package_data=True,
     package_data={
-        'litheserver': ['*'],
+        'litheserver': ['*', 'static/*'],
     },
 ) 

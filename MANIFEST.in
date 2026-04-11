@@ -3,7 +3,7 @@ include LICENSE
 include requirements.txt
 include pyproject.toml
 recursive-include litheserver *
-recursive-include fig *.png *.jpg *.jpeg *.gif *.svg
+recursive-include fig *.png
 global-exclude test*
 global-exclude *test*
 global-exclude syntax_test*

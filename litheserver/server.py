@@ -12,8 +12,8 @@ import os
 import sys
 import urllib.parse
 import socket
-import socketserver
 import threading
+import socketserver
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import mimetypes
 import datetime
@@ -24,6 +24,14 @@ import shutil
 import re
 import zipfile
 import base64
+import pkgutil
+
+
+class LitheThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
+    """Threaded HTTP server with fast shutdown behavior."""
+    daemon_threads = True
+    block_on_close = False
+    allow_reuse_address = True
 
 
 class LitheServerHandler(BaseHTTPRequestHandler):
@@ -61,6 +69,13 @@ class LitheServerHandler(BaseHTTPRequestHandler):
             if path == '/api/preview':
                 if not head_only:
                     self.handle_preview(query)
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                return
+            elif path == '/api/preview-data':
+                if not head_only:
+                    self.handle_preview_data(query)
                 else:
                     self.send_response(200)
                     self.end_headers()
@@ -322,14 +337,17 @@ class LitheServerHandler(BaseHTTPRequestHandler):
                     'type': 'parent',
                     'url': parent_path,
                     'size': '',
-                    'modified': ''
+                    'modified': '',
+                    'is_hidden': False,
                 })
             
-            # List directory contents
-            for item_name in sorted(os.listdir(full_path)):
-                if item_name.startswith('.'):  # Skip hidden files
-                    continue
-                    
+            # List directory contents with directories first, then alphabetical order
+            def sort_key(name):
+                item_path = os.path.join(full_path, name)
+                return (not os.path.isdir(item_path), name.casefold())
+            
+            for item_name in sorted(os.listdir(full_path), key=sort_key):
+                is_hidden = item_name.startswith('.')
                 item_path = os.path.join(full_path, item_name)
                 item_url = url_path.rstrip('/') + '/' + urllib.parse.quote(item_name)
                 
@@ -339,7 +357,8 @@ class LitheServerHandler(BaseHTTPRequestHandler):
                         'type': 'directory',
                         'url': item_url,
                         'size': '',
-                        'modified': self.get_modified_time(item_path)
+                        'modified': self.get_modified_time(item_path),
+                        'is_hidden': is_hidden,
                     })
                 else:
                     items.append({
@@ -348,7 +367,8 @@ class LitheServerHandler(BaseHTTPRequestHandler):
                         'url': item_url,
                         'size': self.get_file_size(item_path),
                         'modified': self.get_modified_time(item_path),
-                        'mime_type': mimetypes.guess_type(item_name)[0] or 'application/octet-stream'
+                        'mime_type': mimetypes.guess_type(item_name)[0] or 'application/octet-stream',
+                        'is_hidden': is_hidden,
                     })
             
             # Generate HTML response
@@ -368,16 +388,14 @@ class LitheServerHandler(BaseHTTPRequestHandler):
         file_name = os.path.basename(full_path)
         self.handle_download({'file': [file_name]})
     
-    def handle_preview(self, query):
-        """Handle file preview requests."""
+    def resolve_query_file(self, query):
+        """Resolve a queried file name inside the served directory."""
         if 'file' not in query:
-            self.send_error(400, "Missing file parameter")
-            return
+            return None, None, "Missing file parameter"
         
         file_name = query['file'][0]
-        
-        # Get current directory from path parameter
         current_dir = query.get('path', [''])[0]
+        
         if current_dir:
             current_dir = current_dir.lstrip('/')
             full_path = os.path.join(self.directory, current_dir, file_name)
@@ -385,88 +403,260 @@ class LitheServerHandler(BaseHTTPRequestHandler):
             full_path = os.path.join(self.directory, file_name)
         
         full_path = os.path.normpath(full_path)
+        root_path = os.path.normpath(self.directory)
         
-        # Security check
-        if not full_path.startswith(os.path.normpath(self.directory)):
-            self.send_error(403, "Access forbidden")
-            return
+        if os.path.commonpath([root_path, full_path]) != root_path:
+            return file_name, None, "Access forbidden"
         
         if not os.path.isfile(full_path):
-            self.send_error(404, "File not found")
-            return
+            return file_name, None, "File not found"
         
-        mime_type, _ = mimetypes.guess_type(full_path)
+        return file_name, full_path, None
+    
+    def get_preview_type(self, file_name, mime_type):
+        """Return the lightweight preview type for a file."""
         _, ext = os.path.splitext(file_name.lower())
-        
-        # Define supported text file extensions for preview
         text_extensions = (
-            # Programming languages
-            '.py', '.pyw',           # Python
-            '.js', '.jsx', '.ts', '.tsx',  # JavaScript/TypeScript
-            '.json',                 # JSON
-            '.html', '.htm',         # HTML
-            '.css', '.scss', '.sass', '.less',  # CSS and preprocessors
-            '.xml', '.xsl',          # XML
-            '.yaml', '.yml',         # YAML
-            '.md', '.markdown',      # Markdown
-            '.txt', '.text',         # Plain text
-            '.ini', '.cfg', '.conf', # Configuration files
-            '.env',                  # Environment files
-            
-            # Shell and batch scripts
-            '.sh', '.bash', '.zsh', '.fish',  # Shell scripts
-            '.bat', '.cmd',          # Windows batch
-            '.ps1',                  # PowerShell
-            
-            # System programming
-            '.c', '.h',              # C
-            '.cpp', '.cxx', '.cc', '.hpp', '.hxx',  # C++
-            '.cs',                   # C#
-            '.rs',                   # Rust
-            '.go',                   # Go
-            
-            # Other languages
-            '.java',                 # Java
-            '.php', '.phtml',        # PHP
-            '.rb', '.rbw',           # Ruby
-            '.py',                   # Python
-            '.pl', '.pm',            # Perl
-            '.swift',                # Swift
-            '.kt', '.kts',           # Kotlin
-            '.scala',                # Scala
-            '.clj', '.cljs',         # Clojure
-            '.hs',                   # Haskell
-            '.elm',                  # Elm
-            '.lua',                  # Lua
-            '.r', '.R',              # R
-            '.m',                    # Objective-C / MATLAB
-            '.vim',                  # Vim script
-            '.dockerfile', '.containerfile',  # Docker
-            
-            # Data and config formats
-            '.sql',                  # SQL
-            '.csv', '.tsv',          # CSV/TSV
-            '.log',                  # Log files
-            '.properties',           # Properties files
-            '.toml',                 # TOML
-            '.gitignore', '.gitattributes',  # Git files
-            '.editorconfig',         # Editor config
-            
-            # Web and markup
-            '.svg',                  # SVG (text-based)
-            '.rss', '.atom',         # Feed formats
-            '.tex', '.latex',        # LaTeX
-            '.rtf',                  # Rich Text Format
+            '.py', '.pyw',
+            '.js', '.jsx', '.ts', '.tsx',
+            '.json',
+            '.html', '.htm',
+            '.css', '.scss', '.sass', '.less',
+            '.xml', '.xsl',
+            '.yaml', '.yml',
+            '.md', '.markdown',
+            '.txt', '.text',
+            '.ini', '.cfg', '.conf',
+            '.env',
+            '.sh', '.bash', '.zsh', '.fish',
+            '.bat', '.cmd',
+            '.ps1',
+            '.c', '.h',
+            '.cpp', '.cxx', '.cc', '.hpp', '.hxx',
+            '.cs',
+            '.rs',
+            '.go',
+            '.java',
+            '.php', '.phtml',
+            '.rb', '.rbw',
+            '.pl', '.pm',
+            '.swift',
+            '.kt', '.kts',
+            '.scala',
+            '.clj', '.cljs',
+            '.hs',
+            '.elm',
+            '.lua',
+            '.r', '.R',
+            '.m',
+            '.vim',
+            '.dockerfile', '.containerfile',
+            '.sql',
+            '.csv', '.tsv',
+            '.log',
+            '.properties',
+            '.toml',
+            '.gitignore', '.gitattributes',
+            '.editorconfig',
+            '.svg',
+            '.rss', '.atom',
+            '.tex', '.latex',
+            '.rtf',
         )
         
         if mime_type and mime_type.startswith('image/'):
+            return 'image'
+        if (mime_type and 'pdf' in mime_type.lower()) or ext == '.pdf':
+            return 'pdf'
+        if (mime_type and mime_type.startswith('text/')) or file_name.lower().endswith(text_extensions):
+            return 'text'
+        return ''
+    
+    def is_probably_text_file(self, full_path, sample_size=8192):
+        """Best-effort detection for extensionless or unknown text files."""
+        try:
+            with open(full_path, 'rb') as f:
+                sample = f.read(sample_size)
+            
+            if not sample:
+                return True
+            if b'\x00' in sample:
+                return False
+            
+            sample.decode('utf-8')
+            return True
+        except Exception:
+            return False
+    
+    def get_highlight_language(self, file_name):
+        """Return the highlight.js language key for a file."""
+        _, ext = os.path.splitext(file_name.lower())
+        language_map = {
+            '.py': 'python',
+            '.pyw': 'python',
+            '.js': 'javascript',
+            '.jsx': 'javascript',
+            '.ts': 'typescript',
+            '.tsx': 'typescript',
+            '.json': 'json',
+            '.xml': 'xml',
+            '.xsl': 'xml',
+            '.yaml': 'yaml',
+            '.yml': 'yaml',
+            '.csv': 'csv',
+            '.tsv': 'csv',
+            '.toml': 'toml',
+            '.html': 'html',
+            '.htm': 'html',
+            '.css': 'css',
+            '.scss': 'scss',
+            '.sass': 'sass',
+            '.less': 'less',
+            '.svg': 'xml',
+            '.md': 'markdown',
+            '.markdown': 'markdown',
+            '.tex': 'latex',
+            '.latex': 'latex',
+            '.rtf': 'plaintext',
+            '.sh': 'bash',
+            '.bash': 'bash',
+            '.zsh': 'bash',
+            '.fish': 'bash',
+            '.bat': 'dos',
+            '.cmd': 'dos',
+            '.ps1': 'powershell',
+            '.c': 'c',
+            '.h': 'c',
+            '.cpp': 'cpp',
+            '.cxx': 'cpp',
+            '.cc': 'cpp',
+            '.hpp': 'cpp',
+            '.hxx': 'cpp',
+            '.cs': 'csharp',
+            '.rs': 'rust',
+            '.go': 'go',
+            '.java': 'java',
+            '.php': 'php',
+            '.phtml': 'php',
+            '.rb': 'ruby',
+            '.rbw': 'ruby',
+            '.pl': 'perl',
+            '.pm': 'perl',
+            '.swift': 'swift',
+            '.kt': 'kotlin',
+            '.kts': 'kotlin',
+            '.scala': 'scala',
+            '.clj': 'clojure',
+            '.cljs': 'clojure',
+            '.hs': 'haskell',
+            '.elm': 'elm',
+            '.lua': 'lua',
+            '.r': 'r',
+            '.sql': 'sql',
+            '.ini': 'ini',
+            '.cfg': 'ini',
+            '.conf': 'plaintext',
+            '.env': 'bash',
+            '.properties': 'ini',
+            '.gitignore': 'plaintext',
+            '.gitattributes': 'plaintext',
+            '.editorconfig': 'ini',
+            '.dockerfile': 'dockerfile',
+            '.containerfile': 'dockerfile',
+            '.log': 'plaintext',
+            '.txt': 'plaintext',
+            '.text': 'plaintext',
+            '.rss': 'xml',
+            '.atom': 'xml',
+        }
+        
+        return language_map.get(ext, 'plaintext')
+    
+    def handle_preview(self, query):
+        """Handle file preview requests."""
+        file_name, full_path, error = self.resolve_query_file(query)
+        if error:
+            status = 403 if error == "Access forbidden" else 404 if error == "File not found" else 400
+            self.send_error(status, error)
+            return
+        
+        mime_type, _ = mimetypes.guess_type(full_path)
+        preview_type = self.get_preview_type(file_name, mime_type)
+        if not preview_type and self.is_probably_text_file(full_path):
+            preview_type = 'text'
+        
+        if preview_type == 'image':
             self.handle_image_preview(full_path, mime_type)
-        elif (mime_type and 'pdf' in mime_type.lower()) or ext == '.pdf':
+        elif preview_type == 'pdf':
             self.handle_pdf_preview(full_path, file_name)
-        elif mime_type and mime_type.startswith('text/') or file_name.endswith(text_extensions):
+        elif preview_type == 'text':
             self.handle_text_preview(full_path, file_name)
         else:
             self.send_error(415, "Preview not supported for this file type")
+    
+    def handle_preview_data(self, query):
+        """Return lightweight preview data for the inline browser panel."""
+        file_name, full_path, error = self.resolve_query_file(query)
+        if error:
+            status = 403 if error == "Access forbidden" else 404 if error == "File not found" else 400
+            self.send_json_response(status, {'success': False, 'message': error})
+            return
+        
+        mime_type, _ = mimetypes.guess_type(full_path)
+        preview_type = self.get_preview_type(file_name, mime_type)
+        if not preview_type and self.is_probably_text_file(full_path):
+            preview_type = 'text'
+        file_size = os.path.getsize(full_path)
+        encoded_file = urllib.parse.quote(file_name)
+        encoded_path = urllib.parse.quote(query.get('path', [''])[0].lstrip('/'))
+        preview_url = f'/api/preview?file={encoded_file}&path={encoded_path}'
+        download_url = f'/api/download?file={encoded_file}&path={encoded_path}'
+        
+        if preview_type in ('image', 'pdf'):
+            self.send_json_response(200, {
+                'success': True,
+                'type': preview_type,
+                'name': file_name,
+                'mime_type': mime_type or 'application/octet-stream',
+                'size': self.get_file_size(full_path),
+                'url': preview_url,
+                'download_url': download_url,
+            })
+            return
+        
+        if preview_type == 'text':
+            max_preview_bytes = 512 * 1024
+            with open(full_path, 'rb') as f:
+                raw_content = f.read(max_preview_bytes + 1)
+            
+            truncated = len(raw_content) > max_preview_bytes
+            if truncated:
+                raw_content = raw_content[:max_preview_bytes]
+            
+            content = raw_content.decode('utf-8', errors='replace')
+            self.send_json_response(200, {
+                'success': True,
+                'type': 'text',
+                'name': file_name,
+                'mime_type': mime_type or 'text/plain',
+                'size': self.get_file_size(full_path),
+                'bytes': file_size,
+                'language': self.get_highlight_language(file_name),
+                'truncated': truncated,
+                'content': content,
+                'download_url': download_url,
+            })
+            return
+        
+        self.send_json_response(200, {
+            'success': True,
+            'type': 'file',
+            'mime_type': mime_type or 'application/octet-stream',
+            'message': 'Rich preview is not available for this file type yet.',
+            'name': file_name,
+            'size': self.get_file_size(full_path),
+            'download_url': download_url,
+        })
     
     def handle_image_preview(self, full_path, mime_type):
         """Handle image preview."""
@@ -945,72 +1135,42 @@ class LitheServerHandler(BaseHTTPRequestHandler):
     
     def handle_static(self, path, head_only=False):
         """Handle static resource requests."""
-        if path == '/static/style.css':
-            css_content = self.get_css_content()
+        static_assets = {
+            '/static/style.css': ('static/style.css', 'text/css; charset=utf-8'),
+            '/static/app.js': ('static/app.js', 'application/javascript; charset=utf-8'),
+            '/static/icon.png': ('static/icon.png', 'image/png'),
+        }
+        
+        if path in static_assets:
+            asset_path, content_type = static_assets[path]
+            asset_content = pkgutil.get_data('litheserver', asset_path)
+            if asset_content is None:
+                self.send_error(404, "Static resource not found")
+                return
+            
             self.send_response(200)
-            self.send_header('Content-Type', 'text/css')
-            self.send_header('Content-Length', str(len(css_content.encode('utf-8'))))
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(asset_content)))
+            self.send_header('Cache-Control', 'no-cache')
             self.end_headers()
             if not head_only:
-                self.wfile.write(css_content.encode('utf-8'))
+                self.wfile.write(asset_content)
         elif path == '/favicon.ico':
-            # Serve the favicon
-            favicon_content = self.get_favicon_content()
+            favicon_content = pkgutil.get_data('litheserver', 'static/icon.png')
+            if favicon_content is None:
+                self.send_error(404, "Static resource not found")
+                return
             self.send_response(200)
-            self.send_header('Content-Type', 'image/svg+xml')
-            self.send_header('Content-Length', str(len(favicon_content.encode('utf-8'))))
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', str(len(favicon_content)))
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.send_header('Pragma', 'no-cache')
             self.send_header('Expires', '0')
             self.end_headers()
             if not head_only:
-                self.wfile.write(favicon_content.encode('utf-8'))
+                self.wfile.write(favicon_content)
         else:
             self.send_error(404, "Static resource not found")
-    
-    def get_favicon_content(self):
-        """Return SVG favicon content."""
-        # A bright, obvious SVG favicon that should be very noticeable
-        return '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-            <defs>
-                <linearGradient id="rocketGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" style="stop-color:#ff0066;stop-opacity:1" />
-                    <stop offset="50%" style="stop-color:#3366ff;stop-opacity:1" />
-                    <stop offset="100%" style="stop-color:#00cc99;stop-opacity:1" />
-                </linearGradient>
-                <linearGradient id="flameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" style="stop-color:#ff3300;stop-opacity:1" />
-                    <stop offset="50%" style="stop-color:#ffaa00;stop-opacity:1" />
-                    <stop offset="100%" style="stop-color:#ffff00;stop-opacity:1" />
-                </linearGradient>
-            </defs>
-            
-            <!-- Background circle for contrast -->
-            <circle cx="16" cy="16" r="15" fill="white" stroke="#333" stroke-width="1"/>
-            
-            <!-- Rocket body -->
-            <ellipse cx="16" cy="14" rx="4" ry="8" fill="url(#rocketGrad)" stroke="#333" stroke-width="1"/>
-            
-            <!-- Rocket nose -->
-            <polygon points="16,6 12,12 20,12" fill="url(#rocketGrad)" stroke="#333" stroke-width="1"/>
-            
-            <!-- Rocket fins -->
-            <polygon points="12,18 10,25 14,22" fill="url(#rocketGrad)" stroke="#333" stroke-width="1"/>
-            <polygon points="20,18 22,25 18,22" fill="url(#rocketGrad)" stroke="#333" stroke-width="1"/>
-            
-            <!-- Window -->
-            <circle cx="16" cy="12" r="2" fill="#87ceeb" stroke="#333" stroke-width="1"/>
-            <circle cx="16" cy="12" r="1" fill="#ffffff"/>
-            
-            <!-- Flames -->
-            <polygon points="13,22 11,28 16,26 21,28 19,22" fill="url(#flameGrad)" stroke="#ff3300" stroke-width="1"/>
-            
-            <!-- Stars for space theme -->
-            <circle cx="6" cy="8" r="1" fill="#ffff00"/>
-            <circle cx="26" cy="10" r="1" fill="#ffff00"/>
-            <circle cx="8" cy="22" r="1" fill="#ffff00"/>
-            <circle cx="24" cy="24" r="1" fill="#ffff00"/>
-        </svg>'''
     
     def get_file_size(self, file_path):
         """Get human-readable file size."""
@@ -1032,8 +1192,310 @@ class LitheServerHandler(BaseHTTPRequestHandler):
         except:
             return ""
     
+    def generate_lithe_directory_html(self, current_path, items):
+        """Generate the streamlined directory listing page."""
+        version = getattr(sys.modules.get('litheserver'), '__version__', '0.1.1')
+        path_fragment = current_path.lstrip('/')
+        path_label = '/' if current_path == '/' else current_path.rstrip('/')
+        safe_path_label = html.escape(path_label, quote=True)
+        current_path_param = urllib.parse.quote(path_fragment)
+        
+        breadcrumbs = [('Home', '/')]
+        if current_path != '/':
+            parts = current_path.strip('/').split('/')
+            for index, part in enumerate(parts):
+                crumb_url = '/' + '/'.join(urllib.parse.quote(piece) for piece in parts[:index + 1])
+                breadcrumbs.append((part, crumb_url))
+        
+        breadcrumb_html = ''.join(
+            f'<a href="{html.escape(url, quote=True)}">{html.escape(name)}</a>'
+            for name, url in breadcrumbs
+        )
+        
+        directory_count = sum(1 for item in items if item['type'] == 'directory' and not item.get('is_hidden'))
+        file_count = sum(1 for item in items if item['type'] == 'file' and not item.get('is_hidden'))
+        hidden_count = sum(1 for item in items if item.get('is_hidden'))
+        visible_count = directory_count + file_count
+        
+        def icon_svg(name):
+            icons = {
+                'folder': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 4.25a1.5 1.5 0 0 1 1.5-1.5h2.38l1.2 1.5h5.92a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H3.25a1.5 1.5 0 0 1-1.5-1.5v-6.5Z"/></svg>',
+                'up': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.25 5.25 2.75 8.5l3.5 3.25"/><path d="M3.5 8.5h6A3.5 3.5 0 0 0 13 5"/></svg>',
+                'image': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="2.75" width="11.5" height="10.5" rx="2"/><path d="m4.5 10.5 2.1-2.1a1 1 0 0 1 1.41 0l1.29 1.29"/><path d="m8.5 9.5 1.1-1.1a1 1 0 0 1 1.42 0l1.48 1.48"/><circle cx="5.5" cy="5.75" r="1"/></svg>',
+                'video': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="3" width="8.5" height="10" rx="2"/><path d="m10.75 6 2.5-1.5v7l-2.5-1.5"/></svg>',
+                'audio': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9.75 3.25v6.5a1.75 1.75 0 1 1-1.5-1.73"/><path d="M9.75 4.25 13 3.5"/></svg>',
+                'pdf': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.75h4.75l3.25 3.25v9A1.5 1.5 0 0 1 10.5 15h-6A1.5 1.5 0 0 1 3 13.5v-10A1.75 1.75 0 0 1 4.75 1.75Z"/><path d="M8.75 1.75V5h3.25"/><path d="M5.25 10.5h1.25a1 1 0 0 0 0-2H5.25v3"/><path d="M8 11.5h1.25"/><path d="M9.25 8.5H8v3h1.25"/></svg>',
+                'code': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 4-3 4 3 4"/><path d="m10.5 4 3 4-3 4"/><path d="m8.75 2.75-1.5 10.5"/></svg>',
+                'data': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="2.5" width="11.5" height="11" rx="2"/><path d="M2.75 6.25h10.5M6 2.75v10.5"/></svg>',
+                'archive': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="4" width="11.5" height="9.25" rx="2"/><path d="M2.75 6.25h10.5"/><path d="M8 7.75v3.5"/><path d="M6.75 9.25H9.25"/></svg>',
+                'doc': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.75h4.75L12 5v9a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 3 14V3.5A1.75 1.75 0 0 1 4.75 1.75Z"/><path d="M8.75 1.75V5H12"/><path d="M5.5 8h4.5M5.5 10.25h4.5M5.5 12.5h3"/></svg>',
+                'generic': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.75h4.75L12 5v9a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 3 14V3.5A1.75 1.75 0 0 1 4.75 1.75Z"/><path d="M8.75 1.75V5H12"/></svg>',
+                'download': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.75v6.5"/><path d="m5.5 7.75 2.5 2.5 2.5-2.5"/><path d="M3 12.75h10"/></svg>',
+                'rename': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="m10.75 2.75 2.5 2.5"/><path d="M3.25 12.75 4 10l6.75-6.75a1.77 1.77 0 0 1 2.5 2.5L6.5 12.5l-2.75.25Z"/></svg>',
+                'delete': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 4.25h10.5"/><path d="M6.25 2.75h3.5"/><path d="m5 4.25.5 8h5l.5-8"/><path d="M6.75 6.5v4M9.25 6.5v4"/></svg>',
+                'close': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m4 4 8 8M12 4 4 12"/></svg>',
+                'zip': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.75h4.75L12 5v9a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 3 14V3.5A1.75 1.75 0 0 1 4.75 1.75Z"/><path d="M8.75 1.75V5H12"/><path d="M8 6.75h.01M8 8.75h.01M8 10.75h.01M7 12.75h2"/></svg>',
+                'upload': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.75v-6.5"/><path d="m5.5 6.75 2.5-2.5 2.5 2.5"/><path d="M3 12.75h10"/></svg>',
+                'plus': '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>',
+            }
+            return icons.get(name, icons['generic'])
+        
+        def icon_for(item):
+            if item['type'] == 'parent':
+                return 'up', 'Parent folder'
+            if item['type'] == 'directory':
+                return 'folder', 'Folder'
+            
+            _, extension = os.path.splitext(item['name'])
+            ext = extension.lstrip('.').lower()
+            mime_type = item.get('mime_type', '')
+            
+            if mime_type.startswith('image/'):
+                return 'image', 'Image'
+            if mime_type.startswith('video/'):
+                return 'video', 'Video'
+            if mime_type.startswith('audio/'):
+                return 'audio', 'Audio'
+            if ext == 'pdf':
+                return 'pdf', 'PDF'
+            if ext in ('zip', 'tar', 'gz', 'rar', '7z'):
+                return 'archive', 'Archive'
+            if ext in ('json', 'yaml', 'yml', 'toml', 'csv', 'tsv', 'xml'):
+                return 'data', 'Data'
+            if ext in ('py', 'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'sh', 'ps1'):
+                return 'code', 'Code'
+            if ext in ('md', 'txt', 'rtf', 'doc', 'docx'):
+                return 'doc', 'Document'
+            if ext:
+                return 'generic', 'File'
+            return 'generic', 'File'
+        
+        def meta_html(*parts):
+            return ''.join(
+                f'<span>{html.escape(str(part))}</span>'
+                for part in parts
+                if part
+            )
+        
+        def action_button(label, icon_name, action, item_name, item_kind, extra_class='', extra_attrs=''):
+            safe_name = html.escape(item_name, quote=True)
+            class_name = f'entry-action {extra_class}'.strip()
+            return (
+                f'<button type="button" class="{class_name}" data-action="{action}" '
+                f'data-item-name="{safe_name}" data-item-kind="{item_kind}" {extra_attrs}>'
+                f'<span class="btn-icon" aria-hidden="true">{icon_svg(icon_name)}</span>'
+                f'<span>{label}</span>'
+                f'</button>'
+            )
+        
+        entries_html = []
+        for item in items:
+            item_type = item['type']
+            raw_name = item['name']
+            safe_name = html.escape(raw_name, quote=True)
+            icon_name, icon_label = icon_for(item)
+            entry_class = ''
+            entry_attrs = ''
+            actions = []
+            hidden_attr = 'true' if item.get('is_hidden') else 'false'
+            
+            if item_type == 'parent':
+                entry_class = ' is-parent'
+                entry_attrs = 'data-dir-path=".." data-droppable="true"'
+                name_html = (
+                    f'<a href="{html.escape(item["url"], quote=True)}" '
+                    f'class="entry-name-link">Back to parent directory</a>'
+                )
+                meta = meta_html('Parent directory')
+            elif item_type == 'directory':
+                entry_class = ' is-directory'
+                entry_attrs = f'data-dir-path="{safe_name}" data-droppable="true"'
+                open_url = html.escape(item['url'], quote=True)
+                zip_url = (
+                    f'/api/zip?dir={urllib.parse.quote(raw_name)}&path={current_path_param}'
+                )
+                name_html = f'<a href="{open_url}" class="entry-name-link">{safe_name}</a>'
+                meta = meta_html('Folder', item.get('modified', ''))
+                actions.extend([
+                    f'<a href="{html.escape(zip_url, quote=True)}" class="entry-action"><span class="btn-icon" aria-hidden="true">{icon_svg("zip")}</span><span>Zip</span></a>',
+                    action_button('Rename', 'rename', 'rename', raw_name, 'directory'),
+                    action_button('Delete', 'delete', 'delete', raw_name, 'directory', 'warn'),
+                ])
+            else:
+                entry_class = ' is-file'
+                entry_attrs = f'draggable="true" data-file-name="{safe_name}"'
+                download_url = (
+                    f'/api/download?file={urllib.parse.quote(raw_name)}&path={current_path_param}'
+                )
+                preview_data_url = (
+                    f'/api/preview-data?file={urllib.parse.quote(raw_name)}&path={current_path_param}'
+                )
+                preview_attrs = (
+                    f'data-action="preview" data-preview-url="{html.escape(preview_data_url, quote=True)}" '
+                    f'data-item-name="{safe_name}"'
+                )
+                name_html = (
+                    f'<a href="#" '
+                    f'class="entry-name-link" {preview_attrs}>{safe_name}</a>'
+                )
+                meta = meta_html(item.get('size', ''), item.get('modified', ''))
+                actions.extend([
+                    f'<a href="{html.escape(download_url, quote=True)}" class="entry-action"><span class="btn-icon" aria-hidden="true">{icon_svg("download")}</span><span>Download</span></a>',
+                    action_button('Rename', 'rename', 'rename', raw_name, 'file'),
+                    action_button('Delete', 'delete', 'delete', raw_name, 'file', 'warn'),
+                ])
+            
+            entries_html.append(f'''
+                <article class="entry{entry_class}" data-entry-type="{item_type}" data-item-name="{safe_name}" data-hidden-item="{hidden_attr}" {entry_attrs}>
+                    <div class="entry-main">
+                        <div class="entry-icon entry-icon--{icon_name}" aria-hidden="true" title="{html.escape(icon_label, quote=True)}">
+                            {icon_svg(icon_name)}
+                        </div>
+                        <div class="entry-copy">
+                            <div class="entry-name-row">
+                                {name_html}
+                            </div>
+                            <div class="entry-meta">{meta}</div>
+                        </div>
+                    </div>
+                    <div class="entry-actions">
+                        {''.join(actions)}
+                    </div>
+                </article>
+            ''')
+        
+        empty_state = ''
+        if visible_count == 0:
+            empty_state = '''
+                <div class="empty-state">
+                    This folder is empty. Drop files into the upload panel to start.
+                </div>
+            '''
+        
+        upload_action = f'/api/upload?dir={urllib.parse.quote(path_fragment)}'
+        
+        return f'''
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LitheServer - {safe_path_label}</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.ico?v={datetime.datetime.now().timestamp()}">
+    <link rel="shortcut icon" href="/favicon.ico?v={datetime.datetime.now().timestamp()}">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
+</head>
+<body class="directory-page" data-page="directory" data-path-fragment="{html.escape(path_fragment, quote=True)}">
+    <div class="container">
+        <header class="topbar">
+            <section class="brand-strip">
+                <div class="brand-mark" aria-hidden="true">
+                    <img src="/static/icon.png" alt="">
+                </div>
+                <div class="brand-copy">
+                    <p class="eyebrow">Lithe local file server</p>
+                    <h1>LitheServer</h1>
+                    <nav class="breadcrumb" aria-label="Breadcrumb">
+                        {breadcrumb_html}
+                    </nav>
+                </div>
+            </section>
+            
+            <form id="uploadForm" class="upload-strip" action="{upload_action}" method="post" enctype="multipart/form-data">
+                <div class="upload-area" id="uploadArea" role="button" tabindex="0" aria-label="Select files to upload">
+                    <span class="upload-title"><span class="btn-icon" aria-hidden="true">{icon_svg("upload")}</span>Drop files here</span>
+                    <span class="upload-caption">or click to choose</span>
+                    <input type="file" id="fileInput" name="files" multiple hidden>
+                </div>
+                <div class="file-list-preview" id="fileListPreview" hidden>
+                    <h4>Selected files</h4>
+                    <ul id="selectedFilesList"></ul>
+                </div>
+                <div class="upload-controls">
+                    <button type="button" id="selectBtn" class="action-btn">Choose files</button>
+                    <button type="submit" id="uploadBtn" class="action-btn primary" disabled>Upload</button>
+                    <button type="button" id="clearUploadBtn" class="action-btn ghost">Clear</button>
+                    <span id="fileCount" class="file-count">No files selected</span>
+                </div>
+            </form>
+        </header>
+        
+        <main class="workbench" id="workbench">
+            <section class="browser-pane">
+                <div class="toolbar">
+                    <div class="path-summary">
+                        <h2>{safe_path_label}</h2>
+                        <p id="directorySummary">{visible_count} items · {directory_count} folders · {file_count} files</p>
+                    </div>
+                    <div class="toolbar-actions">
+                        <label class="search-box">
+                            <span>Search</span>
+                            <input type="text" id="searchInput" placeholder="Filter this folder">
+                        </label>
+                        <label class="sort-box" for="sortSelect">
+                            <span>Sort</span>
+                            <select id="sortSelect">
+                                <option value="folders-name-asc" selected>Folders first · A-Z</option>
+                                <option value="folders-name-desc">Folders first · Z-A</option>
+                            </select>
+                        </label>
+                        <label class="toggle-chip" for="hiddenToggle">
+                            <input type="checkbox" id="hiddenToggle">
+                            <span>Show hidden</span>
+                        </label>
+                        <button type="button" id="clearSearch" class="clear-search-btn" hidden><span class="btn-icon" aria-hidden="true">{icon_svg("close")}</span><span>Clear</span></button>
+                        <button type="button" id="newFolderBtn" class="workspace-btn primary"><span class="btn-icon" aria-hidden="true">{icon_svg("plus")}</span><span>New folder</span></button>
+                    </div>
+                </div>
+                
+                <section class="entries-shell">
+                    <div class="entries-head">
+                        <span>Name</span>
+                        <span>Info</span>
+                        <span>Actions</span>
+                    </div>
+                    <div class="entries" id="entryList">
+                        {''.join(entries_html)}
+                        {empty_state}
+                    </div>
+                </section>
+            </section>
+            
+            <aside class="preview-pane" id="previewPane" hidden>
+                <div class="preview-head">
+                    <div>
+                        <p class="eyebrow">Preview</p>
+                        <h2 id="previewTitle">Select a file</h2>
+                        <p id="previewMeta">Images, PDFs, and text files open here.</p>
+                    </div>
+                    <button type="button" id="closePreviewBtn" class="icon-button" aria-label="Close preview">{icon_svg("close")}</button>
+                </div>
+                <div class="preview-body" id="previewBody">
+                    <div class="preview-placeholder">
+                        Select a file name to preview it here without leaving the directory.
+                    </div>
+                </div>
+                <div class="preview-actions-bar">
+                    <a id="previewDownload" class="workspace-btn" href="#" hidden><span class="btn-icon" aria-hidden="true">{icon_svg("download")}</span><span>Download</span></a>
+                </div>
+            </aside>
+        </main>
+        
+        <footer class="page-footer">
+            <p>LitheServer v{version} - Created by <a href="https://github.com/xyanmi" target="_blank" rel="noopener noreferrer">@xyanmi</a></p>
+        </footer>
+    </div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="/static/app.js"></script>
+</body>
+</html>
+        '''
+    
     def generate_directory_html(self, current_path, items):
         """Generate HTML for directory listing."""
+        return self.generate_lithe_directory_html(current_path, items)
+        
         # Create breadcrumb navigation
         breadcrumbs = []
         if current_path == '/':
@@ -1621,116 +2083,7 @@ class LitheServerHandler(BaseHTTPRequestHandler):
     
     def generate_text_preview_html(self, file_name, content):
         """Generate HTML for text file preview."""
-        # Detect file extension for language highlighting
-        _, ext = os.path.splitext(file_name.lower())
-        
-        # Map file extensions to highlight.js language classes
-        language_map = {
-            # Python
-            '.py': 'python',
-            '.pyw': 'python',
-            
-            # JavaScript/TypeScript
-            '.js': 'javascript', 
-            '.jsx': 'javascript',
-            '.ts': 'typescript',
-            '.tsx': 'typescript',
-            
-            # Data formats
-            '.json': 'json',
-            '.xml': 'xml',
-            '.xsl': 'xml',
-            '.yaml': 'yaml',
-            '.yml': 'yaml',
-            '.csv': 'csv',
-            '.tsv': 'csv',
-            '.toml': 'toml',
-            
-            # Web technologies
-            '.html': 'html',
-            '.htm': 'html',
-            '.css': 'css',
-            '.scss': 'scss',
-            '.sass': 'sass',
-            '.less': 'less',
-            '.svg': 'xml',
-            
-            # Markup and documentation
-            '.md': 'markdown',
-            '.markdown': 'markdown',
-            '.tex': 'latex',
-            '.latex': 'latex',
-            '.rtf': 'rtf',
-            
-            # Shell and scripts
-            '.sh': 'bash',
-            '.bash': 'bash',
-            '.zsh': 'bash',
-            '.fish': 'bash',
-            '.bat': 'batch',
-            '.cmd': 'batch',
-            '.ps1': 'powershell',
-            
-            # System programming
-            '.c': 'c',
-            '.h': 'c',
-            '.cpp': 'cpp',
-            '.cxx': 'cpp',
-            '.cc': 'cpp',
-            '.hpp': 'cpp',
-            '.hxx': 'cpp',
-            '.cs': 'csharp',
-            '.rs': 'rust',
-            '.go': 'go',
-            
-            # Other programming languages
-            '.java': 'java',
-            '.php': 'php',
-            '.phtml': 'php',
-            '.rb': 'ruby',
-            '.rbw': 'ruby',
-            '.pl': 'perl',
-            '.pm': 'perl',
-            '.swift': 'swift',
-            '.kt': 'kotlin',
-            '.kts': 'kotlin',
-            '.scala': 'scala',
-            '.clj': 'clojure',
-            '.cljs': 'clojure',
-            '.hs': 'haskell',
-            '.elm': 'elm',
-            '.lua': 'lua',
-            '.r': 'r',
-            '.R': 'r',
-            '.m': 'objectivec',
-            '.vim': 'vim',
-            
-            # Database and query
-            '.sql': 'sql',
-            
-            # Configuration files
-            '.ini': 'ini',
-            '.cfg': 'ini',
-            '.conf': 'apache',
-            '.env': 'bash',
-            '.properties': 'properties',
-            '.gitignore': 'gitignore',
-            '.gitattributes': 'gitattributes',
-            '.editorconfig': 'editorconfig',
-            '.dockerfile': 'dockerfile',
-            '.containerfile': 'dockerfile',
-            
-            # Log and text files
-            '.log': 'accesslog',
-            '.txt': 'plaintext',
-            '.text': 'plaintext',
-            
-            # Feed formats
-            '.rss': 'xml',
-            '.atom': 'xml',
-        }
-        
-        language = language_map.get(ext, 'plaintext')
+        language = self.get_highlight_language(file_name)
         
         return f'''
 <!DOCTYPE html>
@@ -2994,34 +3347,42 @@ class LitheServer:
         self.httpd = None
         self.server_thread = None
         
-    def start(self):
+    def start(self, blocking=True):
         """Start the server."""
         # Create handler with bound directory
         def handler_factory(*args, **kwargs):
             return LitheServerHandler(*args, directory=self.directory, **kwargs)
         
         try:
-            self.httpd = HTTPServer((self.host, self.port), handler_factory)
+            self.httpd = LitheThreadingHTTPServer((self.host, self.port), handler_factory)
             
-            print(f"\n🚀 LitheServer starting...")
-            print(f"📁 Serving directory: {self.directory}")
-            print(f"💻 Created by @xyanmi (https://github.com/xyanmi)")
-            print(f"🌐 Server running at:")
-            print(f"   • Local:    http://localhost:{self.port}")
-            print(f"   • Network:  http://{self.get_local_ip()}:{self.port}")
-            print(f"\n💡 Access Tips:")
-            print(f"   • Use localhost URL for immediate access")
-            print(f"   • If network URL doesn't work initially, try localhost first")
-            print(f"   • Windows Firewall may prompt for permission on first access")
-            print(f"   • Press Ctrl+C to stop the server\n")
+            print(f"\nLitheServer starting...")
+            print(f"Serving directory: {self.directory}")
+            print(f"Created by @xyanmi (https://github.com/xyanmi)")
+            print(f"Server running at:")
+            print(f"   - Local:    http://localhost:{self.port}")
+            print(f"   - Network:  http://{self.get_local_ip()}:{self.port}")
+            print(f"\nAccess tips:")
+            print(f"   - Use localhost URL for immediate access")
+            print(f"   - If network URL does not work initially, try localhost first")
+            print(f"   - Windows Firewall may prompt for permission on first access")
+            print(f"   - Press Ctrl+C to stop the server\n")
             
-            self.httpd.serve_forever()
+            if blocking:
+                self.httpd.serve_forever(poll_interval=0.2)
+            else:
+                self.server_thread = threading.Thread(
+                    target=self.httpd.serve_forever,
+                    kwargs={'poll_interval': 0.2},
+                    daemon=True,
+                )
+                self.server_thread.start()
             
         except OSError as e:
-            if e.errno == 48:  # Address already in use
-                print(f"❌ Port {self.port} is already in use. Try a different port with -p <port>")
+            if e.errno in (48, 98, 10048):  # Address already in use
+                print(f"Port {self.port} is already in use. Try a different port with -p <port>")
             else:
-                print(f"❌ Failed to start server: {e}")
+                print(f"Failed to start server: {e}")
             raise
     
     def stop(self):
@@ -3029,7 +3390,11 @@ class LitheServer:
         if self.httpd:
             self.httpd.shutdown()
             self.httpd.server_close()
-            print("✅ Server stopped.")
+            if self.server_thread and self.server_thread.is_alive():
+                self.server_thread.join(timeout=2)
+            self.server_thread = None
+            self.httpd = None
+            print("Server stopped.")
     
     def get_local_ip(self):
         """Get local IP address."""

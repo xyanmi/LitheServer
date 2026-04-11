@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "litheserver"
-version = "0.1.1"
-description = "A lightweight local file server with a beautiful web interface"
+version = "0.2.0"
+description = "Light local file sharing with a calm browser workspace"
 readme = "README.md"
 requires-python = ">=3.6"
-license = {text = "MIT"}
+license = "MIT"
 authors = [
     {name = "xyanmi", email = "youryanmi@gmail.com"}
 ]
@@ -16,7 +16,6 @@ keywords = ["file server", "http server", "web interface", "file sharing", "loca
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.6",
@@ -42,4 +41,4 @@ litheserver = "litheserver.__main__:main"
 exclude = ["tests*", "test*", "*.tests", "*.tests.*", "syntax_test*", "test_files*"]
 
 [tool.setuptools.package-data]
-litheserver = ["*"] 
+litheserver = ["*", "static/*"] 

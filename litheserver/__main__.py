@@ -6,6 +6,7 @@ LitheServer - Main entry point for command line usage
 import sys
 import argparse
 import os
+import time
 from .server import LitheServer
 
 
@@ -61,14 +62,21 @@ def main():
         directory=args.directory
     )
     
+    started = False
+    
     try:
-        server.start()
+        server.start(blocking=False)
+        started = True
+        while True:
+            time.sleep(0.5)
     except KeyboardInterrupt:
         print("\nShutting down LitheServer...")
-        server.stop()
     except Exception as e:
         print(f"Error starting server: {e}")
         sys.exit(1)
+    finally:
+        if started:
+            server.stop()
 
 
 if __name__ == '__main__':
