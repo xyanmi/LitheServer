@@ -66,11 +66,11 @@ It keeps the small, no-fuss feel of `python -m http.server`, but adds the things
 ```bash
 python -m pip install litheserver
 
-# 直接服务当前目录
-litheserver
+# 启动当前目录
+python -m litheserver
 
 # 指定端口和目录
-litheserver -p 8080 -d /path/to/folder
+python -m litheserver -p 8080 -d /path/to/folder
 ```
 
 启动后访问终端里打印出来的地址即可。
@@ -162,10 +162,10 @@ It stays small and dependency-free, but gives you a much better day-to-day exper
 python -m pip install litheserver
 
 # Serve the current directory
-litheserver
+python -m litheserver
 
 # Serve a custom folder on a custom port
-litheserver -p 8080 -d /path/to/folder
+python -m litheserver -p 8080 -d /path/to/folder
 ```
 
 Then open the address printed in the terminal.
